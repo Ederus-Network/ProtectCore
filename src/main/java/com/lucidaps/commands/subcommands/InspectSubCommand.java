@@ -74,6 +74,7 @@ public class InspectSubCommand implements SubCommand {
         int y = 0;
         int z = 0;
         int page = 1;
+        String entityType = null;
 
         try {
             for (int i = 2; i < args.length; i++) {
@@ -88,6 +89,8 @@ public class InspectSubCommand implements SubCommand {
                     page = Integer.parseInt(arg.substring(5));
                 } else if (arg.startsWith("p:")) {
                     page = Integer.parseInt(arg.substring(2));
+                } else if (arg.startsWith("type:")) {
+                    entityType = arg.substring(5).replaceAll("[^a-z0-9_]", "");
                 }
             }
         } catch (NumberFormatException e) {
@@ -103,6 +106,10 @@ public class InspectSubCommand implements SubCommand {
         Block block = player.getWorld().getBlockAt(x, y, z);
         boolean isContainer = block.getState() instanceof InventoryHolder;
         boolean isRightClick = "right".equalsIgnoreCase(mode);
+        // Entity inspector (armor stands, item frames...): everything logged at the entity's anchor block,
+        // block events (place/break/death) and item insertions/extractions together.
+        final boolean isEntity = "entity".equalsIgnoreCase(mode);
+        final String finalEntityType = entityType == null || entityType.isEmpty() ? "entity" : entityType;
 
         this.databaseMariadb.queryActions(worldName, x, y, z, 0, false, list -> {
             boolean hideWe = !this.plugin.isWorldEditReportLogsEnabled();
@@ -116,7 +123,9 @@ public class InspectSubCommand implements SubCommand {
             }).collect(Collectors.toList());
 
             List<ActionLog> modeFiltered;
-            if (isRightClick && isContainer) {
+            if (isEntity) {
+                modeFiltered = filtered;
+            } else if (isRightClick && isContainer) {
                 modeFiltered = filtered.stream().filter(l ->
                     "CONTAINER_ADD".equalsIgnoreCase(l.getAction()) ||
                     "CONTAINER_TAKE".equalsIgnoreCase(l.getAction()) ||
@@ -132,7 +141,11 @@ public class InspectSubCommand implements SubCommand {
             }
 
             if (modeFiltered.isEmpty()) {
-                if (isRightClick && isContainer) {
+                if (isEntity) {
+                    player.sendMessage(langOr("messages.inspect.noEntityLogs",
+                        "&3ProtectCore &f- No data found for this {type} &7(x{x}/y{y}/z{z})&f.",
+                        Map.of("type", finalEntityType, "x", String.valueOf(finalX), "y", String.valueOf(finalY), "z", String.valueOf(finalZ))));
+                } else if (isRightClick && isContainer) {
                     player.sendMessage(this.plugin.getLang().get("messages.inspect.noContainerLogs", Map.of("x", String.valueOf(finalX), "y", String.valueOf(finalY), "z", String.valueOf(finalZ))));
                 } else {
                     player.sendMessage(this.plugin.getLang().get("messages.inspect.noLogs", Map.of("x", String.valueOf(finalX), "y", String.valueOf(finalY), "z", String.valueOf(finalZ))));
@@ -150,12 +163,19 @@ public class InspectSubCommand implements SubCommand {
             int endIdx = Math.min(startIdx + PAGE_SIZE, modeFiltered.size());
             List<ActionLog> pageLogs = modeFiltered.subList(startIdx, endIdx);
 
-            String headerKey = (isRightClick && isContainer) ? "messages.inspect.containerHeader" : "messages.inspect.header";
-            String headerStr = this.plugin.getLang().get(headerKey, Map.of(
-                "x", String.valueOf(finalX),
-                "y", String.valueOf(finalY),
-                "z", String.valueOf(finalZ)
-            ));
+            String headerStr;
+            if (isEntity) {
+                headerStr = langOr("messages.inspect.entityHeader",
+                    "&f----- &3ProtectCore &f| &3{type} &f----- &7(x{x}/y{y}/z{z})\n",
+                    Map.of("type", finalEntityType, "x", String.valueOf(finalX), "y", String.valueOf(finalY), "z", String.valueOf(finalZ)));
+            } else {
+                String headerKey = (isRightClick && isContainer) ? "messages.inspect.containerHeader" : "messages.inspect.header";
+                headerStr = this.plugin.getLang().get(headerKey, Map.of(
+                    "x", String.valueOf(finalX),
+                    "y", String.valueOf(finalY),
+                    "z", String.valueOf(finalZ)
+                ));
+            }
             Component header = this.serializer.deserialize(headerStr);
 
             Set<Integer> logIds = pageLogs.stream().map(ActionLog::getId).collect(Collectors.toCollection(LinkedHashSet::new));
@@ -173,7 +193,8 @@ public class InspectSubCommand implements SubCommand {
 
                 Component message = header.append(bodyBuilder.build());
                 if (totalPages > 1) {
-                    Component footer = buildInspectorFooter(finalX, finalY, finalZ, finalPage, totalPages, mode);
+                    String footerMode = isEntity ? mode + " type:" + finalEntityType : mode;
+                    Component footer = buildInspectorFooter(finalX, finalY, finalZ, finalPage, totalPages, footerMode);
                     message = message.append(this.serializer.deserialize("&f-----\n")).append(footer);
                 }
 
@@ -182,6 +203,19 @@ public class InspectSubCommand implements SubCommand {
             });
         });
         return true;
+    }
+
+    /** Lang value, or the built-in default when the server's config.yml predates the key. */
+    private String langOr(String key, String fallback, Map<String, String> placeholders) {
+        String value = this.plugin.getLang().get(key, placeholders);
+        if (value != null && !value.isEmpty()) {
+            return value;
+        }
+        String result = fallback;
+        for (Map.Entry<String, String> entry : placeholders.entrySet()) {
+            result = result.replace("{" + entry.getKey() + "}", entry.getValue());
+        }
+        return org.bukkit.ChatColor.translateAlternateColorCodes('&', result);
     }
 
     private Component buildInspectorFooter(int x, int y, int z, int page, int totalPages, String mode) {
