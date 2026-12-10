@@ -301,6 +301,8 @@ messages:
     invalidPage:     "&3ProtectCore &f- &cInvalid page number. There are only {total} pages."
     header:          "&f----- &3ProtectCore &f----- &7(x{x}/y{y}/z{z})\n"
     containerHeader: "&f----- &3Container Transactions &f----- &7(x{x}/y{y}/z{z})\n"
+    entityHeader:    "&f----- &3ProtectCore &f| &3{type} &f----- &7(x{x}/y{y}/z{z})\n"
+    noEntityLogs:    "&3ProtectCore &f- No data found for this {type} &7(x{x}/y{y}/z{z})&f."
     pageInfo:        "&fPage &3{current}&f/&3{total}"
     prevArrow:       "◀"
     nextArrow:       "▶"
